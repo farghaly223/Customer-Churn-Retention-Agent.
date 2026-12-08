@@ -10,6 +10,7 @@ class AgentState(TypedDict, total=False):
     """Mutable state shared by the LangGraph nodes."""
 
     messages: Annotated[list[AnyMessage], add_messages]
+    request: str
     customer_data: dict[str, Any]
     tool_results: list[dict[str, Any]]
     iteration: int

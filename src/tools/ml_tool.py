@@ -21,18 +21,19 @@ def load_metadata() -> dict[str, Any]:
     return _metadata_cache
 
 
+def required_feature_columns() -> list[str]:
+    metadata = load_metadata()
+    optional = set(metadata["optional_columns"])
+    return [column for column in metadata["feature_columns"] if column not in optional]
+
+
 def _field_problems(customer_data: dict[str, Any]) -> tuple[list[str], list[str]]:
     """Return missing required fields and unknown fields without changing values."""
     metadata = load_metadata()
-    required = [
-        column
-        for column in metadata["feature_columns"]
-        if column not in set(metadata["optional_columns"])
-    ]
     allowed_extra = {"customerID"}
     allowed = set(metadata["feature_columns"]) | allowed_extra
 
-    missing = [column for column in required if column not in customer_data]
+    missing = [column for column in required_feature_columns() if column not in customer_data]
     unknown = [field for field in customer_data if field not in allowed]
     return missing, unknown
 
@@ -62,7 +63,7 @@ def predict_churn_tool(customer_data: dict[str, Any] | None = None) -> dict:
         return failure(
             TOOL_NAME,
             "tool_exception",
-            f"The churn model metadata could not be read: {exc}",
+            "The churn model metadata could not be read.",
             {"exception_type": type(exc).__name__},
         )
 
@@ -109,6 +110,6 @@ def predict_churn_tool(customer_data: dict[str, Any] | None = None) -> dict:
         return failure(
             TOOL_NAME,
             "tool_exception",
-            f"The churn model failed unexpectedly: {exc}",
+            "The churn model failed unexpectedly.",
             {"exception_type": type(exc).__name__},
         )

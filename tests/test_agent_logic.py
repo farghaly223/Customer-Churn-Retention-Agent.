@@ -71,6 +71,31 @@ class DecisionParsingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_decision("not json at all")
 
+    def test_return_answer_alias_accepts_fenced_json_with_trailing_comma(self):
+        from src.agent.decision import parse_decision
+
+        decision = parse_decision(
+            '```json\n{"action":" Return-Answer ","answer":"## Result\\n\\n- Keep ,} as text",}\n```'
+        )
+        self.assertEqual(decision.action, "final_answer")
+        self.assertEqual(decision.answer, "## Result\n\n- Keep ,} as text")
+
+    def test_final_answer_requires_text_instead_of_another_decision(self):
+        from src.agent.decision import parse_decision
+
+        for answer in (None, "  ", '{"action":"final_answer","answer":"inner"}'):
+            with self.subTest(answer=answer), self.assertRaises(ValueError):
+                parse_decision(json.dumps({"action": "return_answer", "answer": answer}))
+
+    def test_unexpected_tool_argument_is_rejected(self):
+        from src.agent.decision import parse_decision
+
+        with self.assertRaises(ValueError):
+            parse_decision(json.dumps({
+                "action": "call_tool", "tool_name": "query_retention_graph",
+                "tool_args": {"customer_id": "example", "eligible": "yes"},
+            }))
+
     def test_unknown_action_is_rejected(self):
         from src.agent.decision import parse_decision
 
@@ -158,9 +183,9 @@ class LimitSummaryTests(unittest.TestCase):
         )
 
         self.assertIn("5-iteration", response)
-        self.assertIn("predict_churn", response)
+        self.assertIn("### Churn Prediction", response)
         self.assertIn("0.85", response)
-        self.assertIn("query_retention_graph", response)
+        self.assertIn("### Retention Offers Eligibility", response)
         self.assertIn("neo4j_unavailable", response)
         self.assertIn("Unresolved", response)
 

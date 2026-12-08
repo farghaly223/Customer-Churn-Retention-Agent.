@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import uuid
 from typing import Any
@@ -50,7 +51,8 @@ def _extract_answer(state: dict[str, Any]) -> str:
             return value.strip()
 
     for message in reversed(state.get("messages") or []):
-        if _is_ai_message(message):
+        tool_calls = message.get("tool_calls") if isinstance(message, dict) else getattr(message, "tool_calls", None)
+        if _is_ai_message(message) and not tool_calls:
             text = _message_text(message)
             if text:
                 return text
@@ -121,22 +123,24 @@ def _build_iterations(state: dict[str, Any]) -> list[dict[str, Any]]:
         if reasoning is None:
             reasoning = ""
 
-        iterations.append(
-            {
-                "iteration": log.get("iteration", index),
-                "reasoning": str(reasoning),
-                "action": action,
-                "tool_input": log.get("tool_input"),
-                "tool_output": tool_output,
-            }
-        )
+        step = {
+            "iteration": log.get("iteration", index),
+            "reasoning": str(reasoning),
+            "action": action,
+            "tool_input": log.get("tool_input"),
+            "tool_output": tool_output,
+        }
+        if log.get("decision_error"):
+            step["decision_error"] = log["decision_error"]
+        iterations.append(step)
 
     return iterations
 
 
-def _build_initial_state(message: str) -> dict[str, Any]:
-    """Build a fresh AgentState dictionary for one UI turn."""
-    max_iterations = clamp_max_iterations(os.getenv("MAX_ITERATIONS", "5"))
+def _build_initial_state(message: str, continuation: dict | None = None) -> dict[str, Any]:
+    """Start a task or resume one awaiting more user information."""
+    prior = continuation if continuation and continuation.get("status") == "awaiting_user" else {}
+    max_iterations = clamp_max_iterations(prior.get("max_iterations", os.getenv("MAX_ITERATIONS", "5")))
     extracted_customer = _extract_customer_json(message) or {}
 
     try:
@@ -147,26 +151,27 @@ def _build_initial_state(message: str) -> dict[str, Any]:
         human_message = {"role": "human", "content": message}
 
     return {
-        "messages": [human_message],
-        "customer_data": dict(extracted_customer),
-        "tool_results": [],
-        "iteration": 0,
+        "messages": [*prior.get("messages", []), human_message],
+        "request": prior.get("request") or message,
+        "customer_data": {**(prior.get("customer_data") or {}), **extracted_customer},
+        "tool_results": prior.get("tool_results", []),
+        "iteration": prior.get("iteration", 0),
         "max_iterations": max_iterations,
         "selected_action": None,
         "last_decision": None,
         "last_tool_call_id": None,
-        "last_tool_result": None,
+        "last_tool_result": prior.get("last_tool_result"),
         "pending_question": None,
         "final_response": None,
         "status": "running",
-        "errors": [],
-        "iteration_logs": [],
+        "errors": prior.get("errors", []),
+        "iteration_logs": prior.get("iteration_logs", []),
         "log_path": None,
-        "task_id": uuid.uuid4().hex,
+        "task_id": prior.get("task_id") or uuid.uuid4().hex,
     }
 
 
-def run_agent(message: str, *, graph: Any = None) -> dict[str, Any]:
+def run_agent(message: str, *, graph: Any = None, continuation: dict | None = None) -> dict[str, Any]:
     """Run one request through the LangGraph retention agent for the Streamlit UI."""
     if not isinstance(message, str) or not message.strip():
         return {
@@ -184,19 +189,23 @@ def run_agent(message: str, *, graph: Any = None) -> dict[str, Any]:
 
             compiled_graph = build_default_graph()
 
-        initial_state = _build_initial_state(text)
+        initial_state = _build_initial_state(text, continuation)
         result = compiled_graph.invoke(initial_state, config={"recursion_limit": 40})
         if not isinstance(result, dict):
             raise TypeError(f"Expected dict state from graph.invoke, got {type(result).__name__}.")
 
-        return {
+        response = {
             "answer": _extract_answer(result),
             "status": _map_status(result),
             "iterations": _build_iterations(result),
         }
+        if result.get("status") == "awaiting_user":
+            response["continuation"] = result
+        return response
     except Exception as exc:  # noqa: BLE001
+        logging.getLogger(__name__).error("Agent invocation failed (%s).", type(exc).__name__)
         return {
-            "answer": f"Could not run the retention agent: {exc}",
+            "answer": "Could not run the retention agent. Check the agent setup and try again.",
             "status": "error",
             "iterations": [],
         }

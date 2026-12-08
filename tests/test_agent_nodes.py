@@ -24,14 +24,16 @@ class NodeLogicTests(unittest.TestCase):
     def test_call_tool_increments_iteration_and_records_decision(self):
         from src.agent.decision import AgentDecision
         from src.agent.nodes import apply_llm_decision
+        from src.tools.ml_tool import load_metadata
 
+        customer = load_metadata()["example_input"]
         update = apply_llm_decision(
-            base_state(customer_data={"tenure": 2}),
+            base_state(customer_data=customer),
             AgentDecision(
                 action="call_tool",
                 reasoning="The user asked for churn risk.",
                 tool_name="predict_churn",
-                tool_args={"customer_data": {"MonthlyCharges": 70.7}},
+                tool_args={"customer_data": {"MonthlyCharges": 999.0}},
             ),
         )
 
@@ -40,7 +42,7 @@ class NodeLogicTests(unittest.TestCase):
         self.assertEqual(update["status"], "running")
         self.assertEqual(
             update["last_decision"]["tool_args"]["customer_data"],
-            {"tenure": 2, "MonthlyCharges": 70.7},
+            customer,
         )
         self.assertEqual(len(update["iteration_logs"]), 1)
         log = update["iteration_logs"][0]
@@ -90,9 +92,10 @@ class NodeLogicTests(unittest.TestCase):
     def test_tool_result_updates_the_same_iteration_log(self):
         from src.agent.decision import AgentDecision
         from src.agent.nodes import apply_llm_decision, apply_tool_result
+        from src.tools.ml_tool import load_metadata
 
         decision_update = apply_llm_decision(
-            base_state(customer_data={"tenure": 2}),
+            base_state(customer_data=load_metadata()["example_input"]),
             AgentDecision(
                 action="call_tool",
                 reasoning="Predict churn.",
@@ -150,7 +153,8 @@ class NodeLogicTests(unittest.TestCase):
 
         self.assertEqual(update["iteration"], 1)
         self.assertEqual(update["status"], "error")
-        self.assertIn("Ollama is not running", update["final_response"])
+        self.assertIn("could not obtain a valid decision", update["final_response"])
+        self.assertEqual(update["errors"][0]["error"]["exception_type"], "RuntimeError")
         self.assertEqual(update["iteration_logs"][0]["selected_action"], "error")
 
     def test_llm_error_uses_existing_result_instead_of_failing(self):
@@ -193,10 +197,12 @@ class NodeLogicTests(unittest.TestCase):
     def test_duplicate_call_uses_cached_success_without_running_tool(self):
         from src.agent.decision import AgentDecision
         from src.agent.nodes import apply_llm_decision
+        from src.tools.ml_tool import load_metadata
 
+        customer = load_metadata()["example_input"]
         state = base_state(
             iteration=1,
-            customer_data={"tenure": 2},
+            customer_data=customer,
             tool_results=[
                 {
                     "ok": True,
@@ -211,7 +217,7 @@ class NodeLogicTests(unittest.TestCase):
                     "event": "llm_decision",
                     "selected_action": "call_tool",
                     "tool_name": "predict_churn",
-                    "tool_input": {"customer_data": {"tenure": 2}},
+                    "tool_input": {"customer_data": customer},
                     "tool_output": {"churn_prediction": "Yes", "churn_probability": 0.85},
                     "tool_ok": True,
                     "error": None,
@@ -253,7 +259,7 @@ class NodeLogicTests(unittest.TestCase):
         self.assertEqual(update["status"], "final")
         self.assertEqual(update["selected_action"], "limit_finalizer")
         self.assertIn("5-iteration", update["final_response"])
-        self.assertIn("predict_churn", update["final_response"])
+        self.assertIn("### Churn Prediction", update["final_response"])
         self.assertIn("0.85", update["final_response"])
         self.assertEqual(update["iteration_logs"][-1]["event"], "limit_finalizer")
 

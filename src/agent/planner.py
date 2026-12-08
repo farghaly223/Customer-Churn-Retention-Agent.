@@ -7,6 +7,7 @@ from typing import Any
 from src.agent.constants import clamp_max_iterations
 from src.agent.decision import AgentDecision, parse_decision
 from src.agent.prompts import build_system_prompt
+from src.agent.summary import missing_prediction_fields, requested_tools
 from src.env import load_env
 
 
@@ -40,6 +41,7 @@ def create_llm():
     kwargs: dict[str, Any] = {
         "model": model,
         "temperature": temperature,
+        "max_retries": 0,
     }
     if provider == "ollama":
         kwargs["base_url"] = os.getenv(
@@ -59,7 +61,7 @@ def create_llm():
             kwargs["base_url"] = base_url
     else:
         raise LLMConfigurationError(
-            f"Unknown LLM_PROVIDER={provider!r}. Use 'ollama', 'openai', or "
+            "Unknown LLM provider. Use 'ollama', 'openai', or "
             "'openai_compatible'."
         )
 
@@ -67,7 +69,7 @@ def create_llm():
         return ChatOpenAI(**kwargs)
     except Exception as exc:
         raise LLMConfigurationError(
-            f"Could not create the LLM client for provider {provider!r}: {exc}"
+            "Could not create the LLM client. Check the provider configuration."
         ) from exc
 
 
@@ -102,30 +104,29 @@ def _message_text(message: Any) -> str:
 
 
 def _format_messages(messages: list[Any]) -> str:
-    if not messages:
-        return "(no conversation yet)"
-    return "\n\n".join(
-        f"{_message_role(message).upper()}: {_message_text(message)}"
-        for message in messages
-    )
+    conversation = []
+    for message in messages:
+        role = _message_role(message).lower()
+        tool_calls = message.get("tool_calls") if isinstance(message, dict) else getattr(message, "tool_calls", None)
+        if role in {"human", "user", "ai", "assistant"} and not tool_calls:
+            conversation.append(f"{role.upper()}: {_message_text(message)}")
+    return "\n\n".join(conversation) or "(no conversation yet)"
 
 
 def _completed_tool_calls(state: dict) -> list[dict[str, Any]]:
-    """Summarise completed tool calls so a small model can see what already ran."""
+    """Attach argument and iteration metadata to each stored tool result."""
+    attempts = [
+        log for log in state.get("iteration_logs") or []
+        if log.get("selected_action") == "call_tool" and isinstance(log.get("tool_ok"), bool)
+    ]
     completed = []
-    for log in state.get("iteration_logs") or []:
-        if log.get("event") != "llm_decision" or log.get("selected_action") != "call_tool":
-            continue
-        completed.append(
-            {
-                "iteration": log.get("iteration"),
-                "tool": log.get("tool_name"),
-                "arguments": log.get("tool_input"),
-                "ok": log.get("tool_ok"),
-                "result": log.get("tool_output"),
-                "error": log.get("error"),
-            }
-        )
+    for index, result in enumerate(state.get("tool_results") or []):
+        log = attempts[index] if index < len(attempts) else {}
+        completed.append({
+            "iteration": log.get("iteration"),
+            "arguments": log.get("tool_input"),
+            **result,
+        })
     return completed
 
 
@@ -134,20 +135,19 @@ def _state_context(state: dict) -> str:
     maximum = clamp_max_iterations(state.get("max_iterations"))
     next_iteration = min(current + 1, maximum)
     customer_data = state.get("customer_data") or {}
-    last_result = state.get("last_tool_result")
     completed_calls = _completed_tool_calls(state)
     lines = [
         f"Current iteration: {next_iteration} of {maximum}.",
-        f"Known customer data: {json.dumps(customer_data, ensure_ascii=False, default=str)}",
-        f"Last tool result: {json.dumps(last_result, ensure_ascii=False, default=str)}",
-        "Completed tool calls: "
+        f"User-supplied customer data: {json.dumps(customer_data, ensure_ascii=False, default=str)}",
+        "Completed tool calls (latest last): "
         + json.dumps(completed_calls, ensure_ascii=False, default=str),
     ]
-    if any(call.get("ok") is True for call in completed_calls):
-        lines.append(
-            "A successful tool result already exists. If it answers the request, "
-            "return final_answer. Do not call the same tool with identical arguments again."
-        )
+    if completed_calls:
+        lines.append("Do not call the same tool again with identical arguments.")
+    if "predict_churn" in requested_tools(state):
+        fields = missing_prediction_fields(state)
+        if fields:
+            lines.append("Churn prediction requires more user-supplied features: " + ", ".join(fields))
     if next_iteration >= maximum:
         lines.append("This is the last allowed iteration. Return final_answer, not another tool call.")
     return "## Current state\n" + "\n".join(lines)

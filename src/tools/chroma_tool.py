@@ -220,7 +220,8 @@ def semantic_search(query: str, k: int = 4) -> dict:
         return failure(
             TOOL_NAME,
             "configuration_missing",
-            f"Could not create the embedding function: {exc}",
+            "Could not create the embedding function.",
+            {"exception_type": type(exc).__name__},
         )
 
     collection_name = _collection_name()
@@ -236,7 +237,7 @@ def semantic_search(query: str, k: int = 4) -> dict:
             "index_not_built",
             "The ChromaDB collection is not available. Build it later with "
             "`python -m scripts.build_chroma_index`.",
-            {"collection": collection_name, "reason": str(exc)},
+            {"exception_type": type(exc).__name__},
         )
 
     try:
@@ -257,8 +258,8 @@ def semantic_search(query: str, k: int = 4) -> dict:
         return failure(
             TOOL_NAME,
             "chroma_query_failed",
-            f"ChromaDB query failed: {exc}",
-            {"collection": collection_name},
+            "ChromaDB could not search the collection. Check the embedding service and index.",
+            {"exception_type": type(exc).__name__},
         )
 
     ids = (raw.get("ids") or [[]])[0]

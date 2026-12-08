@@ -73,6 +73,7 @@ def _customer_number(customer: dict[str, Any], field: str) -> tuple[float | None
 def evaluate_rule(rule: dict[str, Any], customer: dict[str, Any]) -> dict[str, Any]:
     """Evaluate one eligibility rule without guessing missing customer values."""
     reasons: list[str] = []
+    met: list[str] = []
     unknown = False
     failed = False
 
@@ -89,6 +90,11 @@ def evaluate_rule(rule: dict[str, Any], customer: dict[str, Any]) -> dict[str, A
         elif max_tenure is not None and tenure > float(max_tenure):
             failed = True
             reasons.append(f"tenure {tenure} is above the allowed {max_tenure} months")
+        else:
+            if min_tenure is not None:
+                met.append(f"tenure of {tenure:g} months meets the minimum of {min_tenure} months")
+            if max_tenure is not None:
+                met.append(f"tenure of {tenure:g} months is within the limit of {max_tenure} months")
 
     for field, label, allowed in [
         ("contract", "contract", rule.get("allowed_contracts")),
@@ -105,6 +111,8 @@ def evaluate_rule(rule: dict[str, Any], customer: dict[str, Any]) -> dict[str, A
         elif value not in allowed:
             failed = True
             reasons.append(f"{label} {value!r} is not one of {list(allowed)}")
+        else:
+            met.append(f"{label} {value!r} is allowed")
 
     max_monthly = rule.get("max_monthly_charges")
     if max_monthly is not None:
@@ -119,6 +127,8 @@ def evaluate_rule(rule: dict[str, Any], customer: dict[str, Any]) -> dict[str, A
             reasons.append(
                 f"monthly charge {monthly} is above the allowed {max_monthly}"
             )
+        else:
+            met.append(f"monthly charge {monthly:g} is within the limit of {max_monthly}")
 
     required_plan = rule.get("requires_plan_id")
     if required_plan:
@@ -129,12 +139,14 @@ def evaluate_rule(rule: dict[str, Any], customer: dict[str, Any]) -> dict[str, A
         elif plan_id != required_plan:
             failed = True
             reasons.append(f"plan {plan_id!r} does not match required plan {required_plan!r}")
+        else:
+            met.append(f"plan matches required plan {required_plan!r}")
 
     if failed:
         return {"eligible": "no", "reasons": reasons}
     if unknown:
         return {"eligible": "unknown", "reasons": reasons}
-    return {"eligible": "yes", "reasons": ["all rule conditions were met"]}
+    return {"eligible": "yes", "reasons": met or ["all rule conditions were met"]}
 
 
 def evaluate_offer(offer: dict[str, Any], customer: dict[str, Any]) -> dict[str, Any]:
@@ -377,7 +389,7 @@ def check_offers(
             TOOL_NAME,
             "neo4j_unavailable",
             "Could not connect to or query Neo4j. The eligibility result is unknown.",
-            {"exception_type": type(exc).__name__, "reason": str(exc)},
+            {"exception_type": type(exc).__name__},
         )
     finally:
         if driver is not None:

@@ -68,12 +68,13 @@ class PlannerTests(unittest.TestCase):
         planner.decide(
             [
                 {"role": "human", "content": "Predict churn."},
-                {"role": "tool", "content": '{"ok": true, "tool": "predict_churn"}'},
+                {"role": "tool", "content": '{"ok": true, "churn_probability": 0.85}'},
             ],
             {
                 "iteration": 1,
                 "max_iterations": 5,
                 "customer_data": {"tenure": 2},
+                "last_tool_result": {"ok": True, "tool": "predict_churn", "data": {"churn_probability": 0.85}},
                 "tool_results": [
                     {
                         "ok": True,
@@ -103,7 +104,7 @@ class PlannerTests(unittest.TestCase):
         self.assertIn("System rules.", llm.prompts[0])
         self.assertIn("Completed tool calls", llm.prompts[0])
         self.assertIn("predict_churn", llm.prompts[0])
-        self.assertIn("0.85", llm.prompts[0])
+        self.assertEqual(llm.prompts[0].count("0.85"), 1)
         self.assertIn("do not call the same tool", llm.prompts[0].lower())
 
     def test_planner_rejects_malformed_llm_output(self):

@@ -26,7 +26,6 @@ interface can still be previewed independently.
 """
 
 import json
-import time
 
 import streamlit as st
 
@@ -60,76 +59,26 @@ SAMPLE_CUSTOMER_JSON = json.dumps(
 )
 
 # ---------------------------------------------------------------------------
-# 1) Connect to the real agent (or fall back to a mock)
+# 1) Connect to the agent
 # ---------------------------------------------------------------------------
 try:
     from agent import run_agent
-
-    USING_MOCK = False
 except ImportError:
-    USING_MOCK = True
-
-    def run_agent(message: str) -> dict:
-        """Fake agent used only if agent.py is unavailable."""
-        time.sleep(1)
-        return {
-            "answer": (
-                "Based on the tool results: the customer has a high churn risk (85%). "
-                "They are eligible for the 'Loyalty 20% Discount' offer for 3 months, "
-                "which matches the demo retention policy for long-term customers.\n\n"
-                "**Suggested message:** Hi! We value you as a long-term customer and "
-                "would like to offer you 20% off for the next 3 months."
-            ),
-            "status": "finished",
-            "iterations": [
-                {
-                    "iteration": 1,
-                    "reasoning": "Need the churn probability first.",
-                    "action": "predict_churn",
-                    "tool_input": {
-                        "customer_data": {
-                            "tenure": 24,
-                            "MonthlyCharges": 80.0,
-                            "Contract": "Month-to-month",
-                        }
-                    },
-                    "tool_output": {"churn_prediction": "Yes", "churn_probability": 0.85},
-                },
-                {
-                    "iteration": 2,
-                    "reasoning": "Check which offers the customer is eligible for.",
-                    "action": "query_retention_graph",
-                    "tool_input": {"customer_id": "CUST-1002", "segment": "At-Risk High-Value"},
-                    "tool_output": {"offers": [{"name": "Loyalty 20% Discount", "eligible": "yes"}]},
-                },
-                {
-                    "iteration": 3,
-                    "reasoning": "Verify the policy for this offer.",
-                    "action": "search_retention_documents",
-                    "tool_input": {"query": "discount policy for long-term customers", "k": 4},
-                    "tool_output": {"passages": [{"text": "Long-term customers may receive up to 20% for 3 months."}]},
-                },
-                {
-                    "iteration": 4,
-                    "reasoning": "Enough information to answer.",
-                    "action": "final_answer",
-                    "tool_input": None,
-                    "tool_output": None,
-                },
-            ],
-        }
+    run_agent = None
 
 
-def get_response(prompt: str) -> dict:
+def get_response(prompt: str, continuation: dict | None = None) -> dict:
     """Call the agent safely: the GUI must never crash because of the backend."""
     try:
-        result = run_agent(prompt)
-        if not isinstance(result, dict) or "answer" not in result:
+        if run_agent is None:
+            raise RuntimeError("Agent unavailable")
+        result = run_agent(prompt, continuation=continuation)
+        if not isinstance(result, dict) or not isinstance(result.get("answer"), str):
             raise ValueError("Agent returned an unexpected format.")
         return result
-    except Exception as e:  # noqa: BLE001
+    except Exception:  # noqa: BLE001
         return {
-            "answer": f"⚠️ Something went wrong while running the agent: {e}",
+            "answer": "The retention agent is unavailable. Check the agent setup and try again.",
             "status": "error",
             "iterations": [],
         }
@@ -140,6 +89,7 @@ def get_response(prompt: str) -> dict:
 # ---------------------------------------------------------------------------
 STATUS_LABELS = {
     "finished": ("✅ Finished", "success"),
+    "awaiting_user": ("More information needed", "info"),
     "max_iterations": (f"⏱️ Stopped: reached the {MAX_ITERATIONS}-iteration limit", "warning"),
     "error": ("❌ Error", "error"),
 }
@@ -189,6 +139,8 @@ def render_iterations(iterations: list):
         st.markdown(f"**Iteration {n} / {MAX_ITERATIONS}** — action: `{action}`{action_suffix}")
         if it.get("reasoning"):
             st.caption(f"💭 {it['reasoning']}")
+        if it.get("decision_error"):
+            st.caption(f"Recovered planner error. {it['decision_error']['message']}")
         col_in, col_out = st.columns(2)
         with col_in:
             st.markdown("*Tool input*")
@@ -231,8 +183,8 @@ with st.sidebar:
         "and `query_retention_graph`."
     )
 
-    if USING_MOCK:
-        st.warning("Running with a MOCK agent (agent.py could not be imported).")
+    if run_agent is None:
+        st.warning("The agent could not be loaded. Check that its dependencies are installed.")
 
     st.subheader("Try an example")
     examples = [
@@ -264,6 +216,7 @@ with st.sidebar:
     st.divider()
     if st.button("🗑️ Clear chat", use_container_width=True):
         st.session_state.messages = []
+        st.session_state.pop("agent_continuation", None)
         st.rerun()
 
 # ---------------------------------------------------------------------------
@@ -292,12 +245,15 @@ if prompt and prompt.strip():
 
     with st.chat_message("assistant"):
         with st.spinner("Agent is thinking and calling tools..."):
-            result = get_response(prompt.strip())
+            result = get_response(prompt.strip(), st.session_state.get("agent_continuation"))
+
+    continuation = result.get("continuation")
+    st.session_state.agent_continuation = continuation
 
     assistant_msg = {
         "role": "assistant",
         "content": result["answer"],
-        "status": result.get("status"),
+        "status": "awaiting_user" if continuation else result.get("status"),
         "iterations": result.get("iterations", []),
     }
     st.session_state.messages.append(assistant_msg)

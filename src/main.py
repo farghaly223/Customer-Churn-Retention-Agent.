@@ -94,6 +94,8 @@ def _print_iteration_logs(logs: list[dict], start: int = 0) -> None:
                 print(f"    output: {_short(log.get('tool_output'))}")
         if log.get("error"):
             print(f"    error: {_short(log.get('error'))}")
+        if log.get("decision_error"):
+            print(f"    recovered planner error: {_short(log['decision_error'])}")
         if log.get("question"):
             print(f"    question: {log['question']}")
         if log.get("final_response"):
@@ -181,8 +183,10 @@ def _check_status() -> dict[str, Any]:
 
 def _reset_task() -> dict[str, Any]:
     return {
+        "request": None,
         "iteration": 0,
         "tool_results": [],
+        "last_tool_result": None,
         "iteration_logs": [],
         "errors": [],
         "status": None,
@@ -292,6 +296,7 @@ def main() -> int:
         human_message = HumanMessage(content=text, id=uuid.uuid4().hex)
         initial_state = {
             "messages": [*history, human_message],
+            "request": task.get("request") or text,
             "customer_data": customer_data,
             "tool_results": task["tool_results"],
             "iteration": task["iteration"],
@@ -299,7 +304,7 @@ def main() -> int:
             "selected_action": None,
             "last_decision": None,
             "last_tool_call_id": None,
-            "last_tool_result": None,
+            "last_tool_result": task["last_tool_result"],
             "pending_question": None,
             "final_response": None,
             "status": "running",
@@ -312,7 +317,7 @@ def main() -> int:
         try:
             result = graph.invoke(initial_state, config={"recursion_limit": 40})
         except Exception as exc:
-            print(f"\nAgent invocation failed: {exc}\n")
+            print(f"\nAgent invocation failed ({type(exc).__name__}).\n")
             print(_llm_hint())
             continue
 
@@ -326,8 +331,10 @@ def main() -> int:
         customer_data = result.get("customer_data", customer_data)
         task.update(
             {
+                "request": result.get("request") or text,
                 "iteration": result.get("iteration", task["iteration"]),
                 "tool_results": result.get("tool_results", []),
+                "last_tool_result": result.get("last_tool_result"),
                 "iteration_logs": logs,
                 "errors": result.get("errors", []),
                 "status": result.get("status"),
@@ -349,6 +356,7 @@ def main() -> int:
                 print(_llm_hint())
             reset = _reset_task()
             task = {**task, **reset}
+            customer_data = {}
             previous_log_count = 0
 
     return 0

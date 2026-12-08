@@ -1,6 +1,7 @@
 import importlib.util
+import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 HAVE_AGENT_DEPENDENCIES = (
@@ -24,6 +25,41 @@ class FakeCompiledGraph:
 
 
 class AgentEntrypointTests(unittest.TestCase):
+    @unittest.skipUnless(HAVE_AGENT_DEPENDENCIES, "LangGraph/LangChain are not installed.")
+    def test_web_clarification_resumes_task_with_completed_tool_results(self):
+        from agent import run_agent
+        from src.agent.decision import AgentDecision
+        from src.agent.graph import build_graph
+        from src.tools.common import success
+        from src.tools.ml_tool import load_metadata
+
+        planner = Mock()
+        planner.decide.side_effect = [
+            AgentDecision(action="call_tool", tool_name="query_retention_graph",
+                          tool_args={"customer_id": "example"}),
+            AgentDecision(action="ask_user", question="Please provide the feature record."),
+            AgentDecision(action="call_tool", tool_name="predict_churn"),
+            AgentDecision(action="final_answer", answer="The results are ready."),
+        ]
+        executor = Mock(side_effect=[
+            success("query_retention_graph", {"customer": {"customer_id": "example"}, "offers": []}),
+            success("predict_churn", {"churn_prediction": "Yes", "churn_probability": 0.85}),
+        ])
+        graph = build_graph(planner, executor)
+        first = run_agent("Check this customer's Neo4j eligibility and predict churn.", graph=graph)
+        self.assertIn("MonthlyCharges", first["answer"])
+        self.assertIn("### Retention Offers Eligibility", first["answer"])
+
+        customer = load_metadata()["example_input"]
+        followup = run_agent(json.dumps(customer), graph=graph, continuation=first["continuation"])
+        self.assertIn("### Churn Prediction", followup["answer"])
+        self.assertIn("0.85", followup["answer"])
+        self.assertIn("### Retention Offers Eligibility", followup["answer"])
+        self.assertEqual(len(followup["iterations"]), 4)
+        self.assertNotIn("continuation", followup)
+        self.assertEqual(executor.call_count, 2)
+        executor.assert_called_with("predict_churn", {"customer_data": customer})
+
     def test_empty_message_returns_error_without_invoking_graph(self):
         from agent import run_agent
 
@@ -235,7 +271,7 @@ class AgentEntrypointTests(unittest.TestCase):
         with patch("src.agent.graph.build_default_graph", side_effect=RuntimeError("Ollama offline")):
             exc_result = run_agent("Test")
         self.assertEqual(exc_result["status"], "error")
-        self.assertIn("Ollama offline", exc_result["answer"])
+        self.assertIn("Could not run the retention agent", exc_result["answer"])
         self.assertEqual(exc_result["iterations"], [])
 
     @unittest.skipUnless(
@@ -274,7 +310,8 @@ class AgentEntrypointTests(unittest.TestCase):
         result = run_agent("What offers exist for monthly contracts?", graph=compiled)
 
         self.assertEqual(result["status"], "finished")
-        self.assertEqual(result["answer"], "Demo offer: 15% loyalty discount.")
+        self.assertIn("### Retention Policy Findings", result["answer"])
+        self.assertIn("15% loyalty discount", result["answer"])
         self.assertEqual(
             [step["action"] for step in result["iterations"]],
             ["search_retention_documents", "final_answer"],

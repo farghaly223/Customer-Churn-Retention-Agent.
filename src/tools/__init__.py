@@ -99,16 +99,16 @@ def execute_tool(name: str, arguments: dict[str, Any]) -> dict:
 
     try:
         return _TOOL_FUNCTIONS[name](**arguments)
-    except TypeError as exc:
+    except TypeError:
         return failure(
             name,
             "invalid_tool_arguments",
-            f"Tool arguments do not match the tool signature: {exc}",
+            "Tool arguments do not match the tool signature.",
         )
     except Exception as exc:
         return failure(
             name,
             "tool_exception",
-            f"The tool failed unexpectedly: {exc}",
+            "The tool failed unexpectedly.",
             {"exception_type": type(exc).__name__},
         )

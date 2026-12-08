@@ -68,6 +68,6 @@ def get_embedding_function():
         return HuggingFaceEmbeddings(model_name=model_name)
 
     raise EmbeddingConfigurationError(
-        f"Unknown EMBEDDING_PROVIDER={provider!r}. Use one of: "
+        "Unknown embedding provider. Use one of the supported providers. "
         "ollama, openai, openai_compatible, sentence_transformers."
     )

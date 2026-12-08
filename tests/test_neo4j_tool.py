@@ -1,5 +1,6 @@
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -17,15 +18,19 @@ class Neo4jToolTests(unittest.TestCase):
         self.assertIn("customer_id", result["error"]["details"]["required"])
 
     def test_unavailable_service_returns_honest_error(self):
-        from src.tools.neo4j_tool import check_offers
+        from src.tools import neo4j_tool
 
-        result = check_offers(customer_id="CUST-1002")
+        config = {"uri": "bolt://127.0.0.1:1", "user": "test", "password": "test", "database": "neo4j"}
+        with (
+            patch.object(neo4j_tool, "_configuration", return_value=config),
+            patch.object(neo4j_tool, "_import_neo4j") as database,
+        ):
+            database.return_value.driver.side_effect = OSError("private provider detail")
+            result = neo4j_tool.check_offers(customer_id="CUST-1002")
 
         self.assertFalse(result["ok"])
-        self.assertIn(
-            result["error"]["code"],
-            {"dependency_missing", "configuration_missing", "neo4j_unavailable"},
-        )
+        self.assertEqual(result["error"]["code"], "neo4j_unavailable")
+        self.assertNotIn("private provider detail", str(result))
 
     def test_cypher_file_declares_required_entities_and_relationships(self):
         text = CYPHER_PATH.read_text(encoding="utf-8")
@@ -64,6 +69,8 @@ class Neo4jToolTests(unittest.TestCase):
         )
 
         self.assertEqual(result["eligible"], "yes")
+        self.assertTrue(any("minimum of 3 months" in reason for reason in result["reasons"]))
+        self.assertTrue(any("PLAN-FIBER-M" in reason for reason in result["reasons"]))
 
     def test_rule_with_failed_condition_is_not_eligible(self):
         from src.tools.neo4j_tool import evaluate_rule
@@ -141,18 +148,13 @@ class Neo4jToolTests(unittest.TestCase):
 
     def test_registry_dispatches_graph_tool(self):
         from src.tools import execute_tool
+        from src.tools.common import success
 
-        result = execute_tool(
-            "query_retention_graph",
-            {"customer_id": "CUST-1002"},
-        )
+        expected = success("query_retention_graph", {"offers": []})
+        with patch("src.tools.neo4j_tool.check_offers", return_value=expected):
+            result = execute_tool("query_retention_graph", {"customer_id": "CUST-1002"})
 
-        self.assertEqual(result["tool"], "query_retention_graph")
-        self.assertFalse(result["ok"])
-        self.assertIn(
-            result["error"]["code"],
-            {"dependency_missing", "configuration_missing", "neo4j_unavailable"},
-        )
+        self.assertEqual(result, expected)
 
 
 if __name__ == "__main__":

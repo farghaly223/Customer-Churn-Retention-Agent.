@@ -29,15 +29,20 @@ class ChromaToolTests(unittest.TestCase):
         self.assertTrue(any("Short opening paragraph." in chunk for chunk in chunks))
 
     def test_semantic_search_returns_honest_error_without_index(self):
-        from src.tools.chroma_tool import semantic_search
+        from src.tools import chroma_tool
 
-        result = semantic_search("offers for monthly contract customers", k=2)
+        with (
+            patch.object(chroma_tool, "_import_chromadb") as imported,
+            patch.object(chroma_tool, "_to_chroma_embedding_function"),
+            patch.object(chroma_tool, "get_embedding_function"),
+        ):
+            imported.return_value.PersistentClient.return_value.get_collection.side_effect = (
+                ValueError("No collection")
+            )
+            result = chroma_tool.semantic_search("offers for monthly contract customers", k=2)
 
         self.assertFalse(result["ok"])
-        self.assertIn(
-            result["error"]["code"],
-            {"dependency_missing", "configuration_missing", "index_not_built"},
-        )
+        self.assertEqual(result["error"]["code"], "index_not_built")
 
     def test_invalid_embedding_provider_raises_clear_error(self):
         from src.tools.embedding import EmbeddingConfigurationError, get_embedding_function
@@ -48,18 +53,16 @@ class ChromaToolTests(unittest.TestCase):
 
     def test_registry_dispatches_chroma_tool(self):
         from src.tools import execute_tool
+        from src.tools.common import success
 
-        result = execute_tool(
-            "search_retention_documents",
-            {"query": "offers for monthly contract customers", "k": 2},
-        )
-
-        self.assertEqual(result["tool"], "search_retention_documents")
-        if not result["ok"]:
-            self.assertIn(
-                result["error"]["code"],
-                {"dependency_missing", "configuration_missing", "index_not_built"},
+        expected = success("search_retention_documents", {"passages": [{"text": "Demo policy"}]})
+        with patch("src.tools.semantic_search", return_value=expected):
+            result = execute_tool(
+                "search_retention_documents",
+                {"query": "offers for monthly contract customers", "k": 2},
             )
+
+        self.assertEqual(result, expected)
 
     def test_ollama_embeddings_disable_tiktoken_ctx_length_check(self):
         import src.tools.embedding as embedding_mod
