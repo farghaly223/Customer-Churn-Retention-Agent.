@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+venv*/
+env/
+
+# Local environment & secrets
+.env
+.env.local
+
+# Local vector database & runtime session logs
+data/chroma_db/
+logs/agent_session_*.jsonl
+*.log
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,39 @@
+{
+  "ml_model": {
+    "ok": true,
+    "tool": "predict_churn",
+    "data": {
+      "churn_prediction": "Yes",
+      "churn_probability": 0.8533,
+      "model_name": "Random Forest",
+      "decision_threshold": 0.5
+    },
+    "error": null
+  },
+  "python_packages": {
+    "langgraph": false,
+    "langchain_core": false,
+    "langchain_openai": false,
+    "chromadb": false,
+    "neo4j": false,
+    "dotenv": false
+  },
+  "neo4j_config": {
+    "NEO4J_URI": false,
+    "NEO4J_USER": false,
+    "NEO4J_PASSWORD": false
+  },
+  "chroma_collection": "retention_documents",
+  "ollama": {
+    "reachable": true,
+    "status_code": 200,
+    "endpoint": "http://localhost:11434",
+    "installed_models": [
+      "qwen2.5:3b"
+    ],
+    "configured_model": "qwen2.5:7b",
+    "configured_model_available": false,
+    "configured_embedding_model": "nomic-embed-text",
+    "configured_embedding_model_available": false
+  }
+}

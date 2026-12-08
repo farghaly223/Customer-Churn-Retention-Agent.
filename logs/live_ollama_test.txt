@@ -1,0 +1,6 @@
+test_real_prediction_finishes_without_repeating_the_same_tool (tests.integration.test_real_services.RealOllamaTests.test_real_prediction_finishes_without_repeating_the_same_tool) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 176.514s
+
+OK

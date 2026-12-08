@@ -1,0 +1,153 @@
+{
+  "demo_data": true,
+  "warning": "Deterministic demonstration only. The planner decisions are scripted; this is not a live LLM or live LangGraph execution.",
+  "sources": {
+    "ml_tool": "Real saved Random Forest model through predict_churn_tool.",
+    "chroma_tool": "Real tool call; honest error because the index is not built.",
+    "neo4j_tool": "Real tool call; honest error because Neo4j is not configured.",
+    "planner": "Scripted AgentDecision objects, not an LLM response."
+  },
+  "iteration": 4,
+  "status": "final",
+  "tool_results": [
+    {
+      "ok": true,
+      "tool": "predict_churn",
+      "data": {
+        "churn_prediction": "Yes",
+        "churn_probability": 0.8533,
+        "model_name": "Random Forest",
+        "decision_threshold": 0.5
+      },
+      "error": null
+    },
+    {
+      "ok": false,
+      "tool": "search_retention_documents",
+      "data": null,
+      "error": {
+        "code": "dependency_missing",
+        "message": "ChromaDB is not installed. Install it with: pip install 'chromadb>=0.5,<2'",
+        "details": null
+      }
+    },
+    {
+      "ok": false,
+      "tool": "query_retention_graph",
+      "data": null,
+      "error": {
+        "code": "dependency_missing",
+        "message": "The Neo4j Python driver is not installed. Install it with: pip install 'neo4j>=5.20,<7'",
+        "details": null
+      }
+    }
+  ],
+  "iteration_logs": [
+    {
+      "iteration": 1,
+      "event": "llm_decision",
+      "selected_action": "call_tool",
+      "reasoning": "Scripted demo: the request needs a churn risk prediction.",
+      "tool_name": "predict_churn",
+      "tool_input": {
+        "customer_data": {
+          "SeniorCitizen": 0,
+          "gender": "Female",
+          "Partner": "No",
+          "Dependents": "No",
+          "tenure": 2,
+          "PhoneService": "Yes",
+          "MultipleLines": "No",
+          "InternetService": "Fiber optic",
+          "OnlineSecurity": "No",
+          "OnlineBackup": "No",
+          "DeviceProtection": "No",
+          "TechSupport": "No",
+          "StreamingTV": "No",
+          "StreamingMovies": "No",
+          "Contract": "Month-to-month",
+          "PaperlessBilling": "Yes",
+          "PaymentMethod": "Electronic check",
+          "MonthlyCharges": 70.7,
+          "TotalCharges": 151.65,
+          "customerID": "CUST-1002"
+        }
+      },
+      "tool_output": {
+        "churn_prediction": "Yes",
+        "churn_probability": 0.8533,
+        "model_name": "Random Forest",
+        "decision_threshold": 0.5
+      },
+      "error": null,
+      "tool_ok": true
+    },
+    {
+      "iteration": 2,
+      "event": "llm_decision",
+      "selected_action": "call_tool",
+      "reasoning": "Scripted demo: retrieve retention guidance for the at-risk demo customer.",
+      "tool_name": "search_retention_documents",
+      "tool_input": {
+        "query": "retention offers for month-to-month fiber customers",
+        "k": 3
+      },
+      "tool_output": null,
+      "error": {
+        "code": "dependency_missing",
+        "message": "ChromaDB is not installed. Install it with: pip install 'chromadb>=0.5,<2'",
+        "details": null
+      },
+      "tool_ok": false
+    },
+    {
+      "iteration": 3,
+      "event": "llm_decision",
+      "selected_action": "call_tool",
+      "reasoning": "Scripted demo: check the demo customer's offer eligibility.",
+      "tool_name": "query_retention_graph",
+      "tool_input": {
+        "customer_id": "CUST-1002"
+      },
+      "tool_output": null,
+      "error": {
+        "code": "dependency_missing",
+        "message": "The Neo4j Python driver is not installed. Install it with: pip install 'neo4j>=5.20,<7'",
+        "details": null
+      },
+      "tool_ok": false
+    },
+    {
+      "iteration": 4,
+      "event": "llm_decision",
+      "selected_action": "final_answer",
+      "reasoning": "Scripted demo: summarise only the observed tool results.",
+      "tool_name": null,
+      "tool_input": null,
+      "tool_output": null,
+      "error": null,
+      "final_response": "Churn prediction from the saved Random Forest: Yes (probability 0.8533). What could not be verified: search_retention_documents was unavailable (dependency_missing: ChromaDB is not installed. Install it with: pip install 'chromadb>=0.5,<2'). query_retention_graph was unavailable (dependency_missing: The Neo4j Python driver is not installed. Install it with: pip install 'neo4j>=5.20,<7'). This is a partial answer. No retention offer or eligibility result was invented."
+    }
+  ],
+  "errors": [
+    {
+      "iteration": 2,
+      "tool": "search_retention_documents",
+      "error": {
+        "code": "dependency_missing",
+        "message": "ChromaDB is not installed. Install it with: pip install 'chromadb>=0.5,<2'",
+        "details": null
+      }
+    },
+    {
+      "iteration": 3,
+      "tool": "query_retention_graph",
+      "error": {
+        "code": "dependency_missing",
+        "message": "The Neo4j Python driver is not installed. Install it with: pip install 'neo4j>=5.20,<7'",
+        "details": null
+      }
+    }
+  ],
+  "final_response": "Churn prediction from the saved Random Forest: Yes (probability 0.8533). What could not be verified: search_retention_documents was unavailable (dependency_missing: ChromaDB is not installed. Install it with: pip install 'chromadb>=0.5,<2'). query_retention_graph was unavailable (dependency_missing: The Neo4j Python driver is not installed. Install it with: pip install 'neo4j>=5.20,<7'). This is a partial answer. No retention offer or eligibility result was invented."
+}
